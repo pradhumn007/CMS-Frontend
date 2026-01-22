@@ -1,0 +1,941 @@
+import { useEffect, useRef, useState } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
+
+import {
+  User,
+  Phone,
+  MapPin,
+  Activity,
+  Heart,
+  Thermometer,
+  Plus,
+  Trash2,
+  Printer,
+  Save,
+  ArrowLeft,
+  Calendar,
+  IndianRupee,
+  Pill,
+  Stethoscope,
+  TestTube,
+  ClipboardList,
+  Bone,
+  FileDown,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Checkbox } from '@/components/ui/checkbox';
+import { useToast } from '@/hooks/use-toast';
+import { useAppStore, Medicine } from '@/stores/useAppStore';
+import { masterService, prescriptionService } from '@/services/api'; // ✅ API import
+
+const frequencyOptions = ['Once daily (OD)', 'Twice daily (BD)', 'Thrice daily (TDS)', 'Four times (QID)', 'SOS/As needed', 'Before meals', 'After meals', 'At bedtime (HS)'];
+const durationOptions = ['3 days', '5 days', '7 days', '10 days', '14 days', '3 weeks', '1 month', '6 weeks', '2 months', '3 months'];
+
+export default function Prescription() {
+  const { patientId } = useParams();
+  const [searchParams] = useSearchParams();
+  const rxId = searchParams.get('rx');
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const { getPatientById, addPrescription, updatePatient, prescriptions, updatePrescription } = useAppStore();
+  const printRef = useRef<HTMLDivElement>(null);
+
+  // ✅ API DATA STATES
+  const [orthopedicMedicines, setOrthopedicMedicines] = useState<string[]>([]);
+  const [orthopedicDiagnosis, setOrthopedicDiagnosis] = useState<string[]>([]);
+  const [orthopedicInvestigations, setOrthopedicInvestigations] = useState<string[]>([]);
+  const [loadingMasterData, setLoadingMasterData] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const existingRx = rxId ? prescriptions.find((p) => p.id === rxId) : undefined;
+  const resolvedPatientId = existingRx?.patientId || patientId || '';
+  const patient = getPatientById(resolvedPatientId);
+
+  const [vitals, setVitals] = useState({
+    bp: '',
+    pulse: '',
+    temp: '',
+  });
+
+  const [symptoms, setSymptoms] = useState('');
+  const [diagnosis, setDiagnosis] = useState<string[]>([]);
+  const [selectedInvestigations, setSelectedInvestigations] = useState<string[]>([]);
+  const [medicines, setMedicines] = useState<Medicine[]>([]);
+  const [newMedicine, setNewMedicine] = useState({
+    name: '',
+    dosage: '',
+    frequency: '',
+    duration: '',
+    instructions: '',
+  });
+  const [followUpDate, setFollowUpDate] = useState('');
+  const [instructions, setInstructions] = useState('');
+  const [fees, setFees] = useState('');
+
+  // ✅ LOAD MASTER DATA FROM API
+  useEffect(() => {
+    const loadMasterData = async () => {
+      try {
+        setLoadingMasterData(true);
+        
+        const [medicinesData, diagnosisData, investigationsData] = await Promise.all([
+          masterService.getMedicineOptions(),
+          masterService.getDiagnosisOptions(),
+          masterService.getInvestigationOptions()
+        ]);
+        
+        console.log('Loaded master data from API:', {
+          medicines: medicinesData,
+          diagnosis: diagnosisData,
+          investigations: investigationsData
+        });
+        
+        // Set data from APIs (use fallback if empty)
+        setOrthopedicMedicines(medicinesData.length > 0 ? medicinesData : getFallbackMedicines());
+        setOrthopedicDiagnosis(diagnosisData.length > 0 ? diagnosisData : getFallbackDiagnosis());
+        setOrthopedicInvestigations(investigationsData.length > 0 ? investigationsData : getFallbackInvestigations());
+        
+      } catch (error) {
+        console.error('Error loading master data:', error);
+        toast({
+          title: 'Warning',
+          description: 'Using default prescription options',
+          variant: 'default',
+        });
+        
+        // Fallback to hardcoded data
+        setOrthopedicMedicines(getFallbackMedicines());
+        setOrthopedicDiagnosis(getFallbackDiagnosis());
+        setOrthopedicInvestigations(getFallbackInvestigations());
+      } finally {
+        setLoadingMasterData(false);
+      }
+    };
+
+    loadMasterData();
+  }, [toast]);
+
+  // Fallback data functions (existing hardcoded data)
+  const getFallbackMedicines = () => [
+    'Paracetamol 500mg', 'Paracetamol 650mg', 'Aceclofenac 100mg', 'Aceclofenac + Paracetamol',
+    'Etoricoxib 60mg', 'Etoricoxib 90mg', 'Etoricoxib 120mg', 'Diclofenac 50mg',
+    'Ibuprofen 400mg', 'Naproxen 250mg', 'Calcium + Vitamin D3', 'Shelcal 500',
+    'Shelcal HD', 'Gemcal', 'Calcimax Forte', 'Pantoprazole 40mg', 'Ranitidine 150mg',
+    'Omeprazole 20mg', 'Thiocolchicoside 4mg', 'Methycobalamin 1500mcg', 'Pregabalin 75mg',
+    'Pregabalin 150mg', 'Gabapentin 300mg', 'Trypsin Chymotrypsin', 'Serratiopeptidase',
+    'Glucosamine + Chondroitin', 'Diacerein 50mg', 'Collagen Peptides'
+  ];
+
+  const getFallbackDiagnosis = () => [
+    'ACL Tear', 'PCL Tear', 'Meniscus Injury', 'Osteoarthritis - Knee',
+    'Osteoarthritis - Hip', 'Rheumatoid Arthritis', 'Gout', 'Tennis Elbow',
+    'Golfers Elbow', 'Frozen Shoulder', 'Rotator Cuff Tear', 'Impingement Syndrome',
+    'Cervical Spondylosis', 'Lumbar Spondylosis', 'Disc Prolapse - Cervical',
+    'Disc Prolapse - Lumbar', 'Sciatica', 'Plantar Fasciitis', 'Calcaneal Spur',
+    'Ankle Sprain', 'Ligament Injury', 'Fracture - Humerus', 'Fracture - Radius/Ulna',
+    'Fracture - Femur', 'Fracture - Tibia/Fibula', 'Fracture - Ankle', 'Fracture - Spine',
+    'Carpal Tunnel Syndrome', 'Trigger Finger', "Dupuytren's Contracture", 'Bursitis', 'Tendinitis'
+  ];
+
+  const getFallbackInvestigations = () => [
+    'X-Ray - Knee AP/Lateral', 'X-Ray - Shoulder', 'X-Ray - Spine (Cervical)',
+    'X-Ray - Spine (Lumbar)', 'X-Ray - Hip', 'X-Ray - Ankle', 'X-Ray - Wrist',
+    'MRI - Knee', 'MRI - Shoulder', 'MRI - Spine', 'MRI - Hip', 'CT Scan',
+    'DEXA Scan (Bone Density)', 'Bone Mineral Density', 'EMG/NCV',
+    'Ultrasound - Soft Tissue', 'CBC', 'ESR', 'CRP', 'RA Factor', 'Anti CCP',
+    'Uric Acid', 'Vitamin D3', 'Vitamin B12', 'Calcium', 'ALP', 'PTH'
+  ];
+
+  const toDateInputValue = (value?: unknown) => {
+    if (!value) return '';
+    const d = typeof value === 'string' || typeof value === 'number' ? new Date(value) : (value as Date);
+    if (!(d instanceof Date) || Number.isNaN(d.getTime())) return '';
+    return d.toISOString().slice(0, 10);
+  };
+
+  useEffect(() => {
+    if (!existingRx) return;
+
+    setVitals({
+      bp: existingRx.vitals?.bp ?? '',
+      pulse: existingRx.vitals?.pulse != null ? String(existingRx.vitals.pulse) : '',
+      temp: existingRx.vitals?.temp != null ? String(existingRx.vitals.temp) : '',
+    });
+    setSymptoms(existingRx.symptoms ?? '');
+    setDiagnosis(existingRx.diagnosis ?? []);
+    setSelectedInvestigations(existingRx.investigations ?? []);
+    setMedicines(existingRx.medicines ?? []);
+    setFollowUpDate(toDateInputValue(existingRx.followUpDate));
+    setInstructions(existingRx.instructions ?? '');
+    setFees(existingRx.fees != null ? String(existingRx.fees) : '');
+  }, [existingRx?.id]);
+
+  // ✅ LOADING STATE
+  if (loadingMasterData) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-center">
+          <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-muted-foreground">Loading prescription options...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!patient) {
+    return (
+      <div className="text-center py-12">
+        <Bone className="w-16 h-16 text-muted-foreground mx-auto mb-4" />
+        <h3 className="text-xl font-semibold text-foreground mb-2">Patient not found</h3>
+        <p className="text-muted-foreground mb-4">Register a new patient first</p>
+        <div className="flex gap-3 justify-center">
+          <Button variant="neu" onClick={() => navigate('/dashboard/queue')}>
+            Go to Queue
+          </Button>
+          <Button variant="hero" onClick={() => navigate('/dashboard/register-patient')}>
+            Register Patient
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const addMedicine = () => {
+    if (newMedicine.name && newMedicine.frequency && newMedicine.duration) {
+      setMedicines([
+        ...medicines,
+        { ...newMedicine, id: crypto.randomUUID() },
+      ]);
+      setNewMedicine({ name: '', dosage: '', frequency: '', duration: '', instructions: '' });
+      toast({
+        title: 'Medicine Added',
+        description: newMedicine.name,
+      });
+    }
+  };
+
+  const removeMedicine = (id: string) => {
+    setMedicines(medicines.filter((m) => m.id !== id));
+  };
+
+  const toggleDiagnosis = (item: string) => {
+    setDiagnosis(
+      diagnosis.includes(item)
+        ? diagnosis.filter((d) => d !== item)
+        : [...diagnosis, item]
+    );
+  };
+
+  const toggleInvestigation = (item: string) => {
+    setSelectedInvestigations(
+      selectedInvestigations.includes(item)
+        ? selectedInvestigations.filter((i) => i !== item)
+        : [...selectedInvestigations, item]
+    );
+  };
+
+  // ✅ UPDATED SAVE FUNCTION WITH API INTEGRATION
+  const handleSave = async () => {
+    if (!patient) {
+      toast({
+        title: 'Error',
+        description: 'Patient not found',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setIsSaving(true);
+
+    try {
+      // Prepare data for API
+      const prescriptionData = {
+         patientUhid: patient.uhid,
+        uhid: patient.uhid,
+        patientName: patient.name,
+        age: patient.age,
+        gender: patient.gender,
+        visitType: 'new',
+        clinicalExamination: symptoms,
+        diagnosis: diagnosis,
+        investigations: selectedInvestigations,
+        medicines: medicines.map(med => ({
+          name: med.name,
+          dosage: med.dosage,
+          frequency: med.frequency,
+          duration: med.duration,
+          instructions: med.instructions,
+          price: 0
+        })),
+        followUpDate: followUpDate ? new Date(followUpDate) : undefined,
+        followUpInstructions: instructions,
+        consultationFee: fees ? parseFloat(fees) : 0,
+        vitals: {
+          bp: vitals.bp,
+          pulse: vitals.pulse ? parseInt(vitals.pulse) : undefined,
+          temp: vitals.temp ? parseFloat(vitals.temp) : undefined,
+        }
+      };
+
+      console.log('Sending prescription to API:', prescriptionData);
+
+      // ✅ SAVE TO BACKEND API
+      const response = await prescriptionService.createPrescription(prescriptionData);
+      
+      if (response.success) {
+        // Also save locally for offline access
+        const localPayload = {
+          patientId: patient.id!,
+          patientName: patient.name,
+          diagnosis,
+          symptoms,
+          vitals: {
+            bp: vitals.bp,
+            pulse: vitals.pulse ? parseInt(vitals.pulse) : undefined,
+            temp: vitals.temp ? parseFloat(vitals.temp) : undefined,
+          },
+          investigations: selectedInvestigations,
+          medicines,
+          followUpDate: followUpDate ? new Date(followUpDate) : undefined,
+          instructions,
+          fees: fees ? parseFloat(fees) : undefined,
+        };
+
+        if (existingRx) {
+          updatePrescription(existingRx.id, localPayload);
+          toast({
+            title: 'Prescription Updated',
+            description: `Prescription for ${patient.name} has been updated`,
+          });
+        } else {
+          addPrescription(localPayload);
+          toast({
+            title: 'Prescription Saved',
+            description: `Prescription for ${patient.name} has been saved`,
+          });
+        }
+
+        // Update patient status
+        updatePatient(patient.id!, { status: 'completed' });
+        
+        // Navigate to prescriptions list
+        navigate('/dashboard/prescriptions');
+      } else {
+        throw new Error(response.message || 'Failed to save prescription');
+      }
+
+    } catch (error: any) {
+      console.error('API Save error:', error);
+      
+      // ✅ FALLBACK: Save locally if API fails
+      const localPayload = {
+        patientId: patient.id!,
+        patientName: patient.name,
+        diagnosis,
+        symptoms,
+        vitals: {
+          bp: vitals.bp,
+          pulse: vitals.pulse ? parseInt(vitals.pulse) : undefined,
+          temp: vitals.temp ? parseFloat(vitals.temp) : undefined,
+        },
+        investigations: selectedInvestigations,
+        medicines,
+        followUpDate: followUpDate ? new Date(followUpDate) : undefined,
+        instructions,
+        fees: fees ? parseFloat(fees) : undefined,
+      };
+
+      if (existingRx) {
+        updatePrescription(existingRx.id, localPayload);
+        toast({
+          title: 'Prescription Updated (Local)',
+          description: 'Saved locally (API unavailable)',
+        });
+      } else {
+        addPrescription(localPayload);
+        toast({
+          title: 'Prescription Saved (Local)',
+          description: 'Saved locally (API unavailable)',
+        });
+      }
+
+      updatePatient(patient.id!, { status: 'completed' });
+      navigate('/dashboard/prescriptions');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handlePrint = (type: 'prescription' | 'consultation') => {
+    const printContent = document.getElementById('print-area');
+    if (!printContent) return;
+
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      toast({
+        title: 'Print Failed',
+        description: 'Please allow popups for printing',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const styles = `
+      <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; padding: 20px; font-size: 12px; }
+        .header { text-align: center; border-bottom: 2px solid #1E3A8A; padding-bottom: 10px; margin-bottom: 15px; }
+        .clinic-name { font-size: 24px; font-weight: bold; color: #1E3A8A; }
+        .clinic-subtitle { color: #666; font-size: 14px; }
+        .patient-info { display: flex; justify-content: space-between; margin-bottom: 15px; padding: 10px; background: #f5f5f5; border-radius: 8px; }
+        .section { margin-bottom: 15px; }
+        .section-title { font-weight: bold; color: #1E3A8A; border-bottom: 1px solid #ddd; padding-bottom: 5px; margin-bottom: 8px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background: #1E3A8A; color: white; }
+        .rx-symbol { font-size: 20px; color: #1E3A8A; margin-right: 10px; }
+        .footer { margin-top: 30px; text-align: right; border-top: 1px solid #ddd; padding-top: 15px; }
+        .signature { margin-top: 40px; }
+        @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+      </style>
+    `;
+
+    const medicineRows = medicines.map((med, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td><strong>${med.name}</strong></td>
+        <td>${med.dosage || '-'}</td>
+        <td>${med.frequency}</td>
+        <td>${med.duration}</td>
+        <td>${med.instructions || '-'}</td>
+      </tr>
+    `).join('');
+
+    const consultationSection = type === 'consultation' ? `
+      <div class="section">
+        <div class="section-title">Chief Complaint</div>
+        <p>${patient.chiefComplaint}</p>
+      </div>
+      <div class="section">
+        <div class="section-title">Clinical Examination</div>
+        <p>${symptoms || 'N/A'}</p>
+        <p><strong>Vitals:</strong> BP: ${vitals.bp || '-'} | Pulse: ${vitals.pulse || '-'} | Temp: ${vitals.temp || '-'}°F</p>
+      </div>
+      ${diagnosis.length > 0 ? `
+        <div class="section">
+          <div class="section-title">Diagnosis</div>
+          <p>${diagnosis.join(', ')}</p>
+        </div>
+      ` : ''}
+      ${selectedInvestigations.length > 0 ? `
+        <div class="section">
+          <div class="section-title">Investigations Advised</div>
+          <p>${selectedInvestigations.join(', ')}</p>
+        </div>
+      ` : ''}
+    ` : '';
+
+    const html = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Prescription - ${patient.name}</title>
+        ${styles}
+      </head>
+      <body>
+        <div class="header">
+          <div class="clinic-name">🦴 OrthoClinic</div>
+          <div class="clinic-subtitle">Orthopedic & Joint Care Center</div>
+          <div style="font-size: 11px; color: #888; margin-top: 5px;">Contact: +91-XXXXXXXXXX | Address: Your Clinic Address</div>
+        </div>
+        
+        <div class="patient-info">
+          <div>
+            <strong>${patient.name}</strong> | ${patient.age} yrs | ${patient.gender}<br/>
+            📞 ${patient.phone} ${patient.address ? `| 🏠 ${patient.address}` : ''}
+          </div>
+          <div style="text-align: right;">
+            <strong>Date:</strong> ${new Date().toLocaleDateString('en-IN')}<br/>
+            ${patient.bmi ? `BMI: ${patient.bmi}` : ''}
+          </div>
+        </div>
+
+        ${consultationSection}
+
+        ${medicines.length > 0 ? `
+          <div class="section">
+            <div class="section-title"><span class="rx-symbol">℞</span> Medications</div>
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Medicine</th>
+                  <th>Dosage</th>
+                  <th>Frequency</th>
+                  <th>Duration</th>
+                  <th>Instructions</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${medicineRows}
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
+
+        ${instructions ? `
+          <div class="section">
+            <div class="section-title">Special Instructions</div>
+            <p>${instructions}</p>
+          </div>
+        ` : ''}
+
+        ${followUpDate ? `
+          <div class="section">
+            <div class="section-title">Follow-up</div>
+            <p>📅 ${new Date(followUpDate).toLocaleDateString('en-IN')}</p>
+          </div>
+        ` : ''}
+
+        <div class="footer">
+          ${fees ? `<p><strong>Consultation Fee:</strong> ₹${fees}</p>` : ''}
+          <div class="signature">
+            <p>_______________________</p>
+            <p><strong>Doctor's Signature</strong></p>
+          </div>
+        </div>
+      </body>
+      </html>
+    `;
+
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+      printWindow.close();
+    }, 250);
+  };
+
+  return (
+    <div className="space-y-6" id="print-area" ref={printRef}>
+      {/* Header */}
+      <div className="flex items-center gap-4 no-print">
+        <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>
+          <ArrowLeft className="w-5 h-5" />
+        </Button>
+        <div className="flex-1">
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+            <Bone className="w-6 h-6 text-primary" />
+            Orthopedic Prescription
+          </h1>
+          <p className="text-muted-foreground">for {patient.name}</p>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="neu" onClick={() => handlePrint('prescription')}>
+            <Printer className="w-4 h-4 mr-2" />
+            Print Rx
+          </Button>
+          <Button variant="secondary" onClick={() => handlePrint('consultation')}>
+            <FileDown className="w-4 h-4 mr-2" />
+            Full Report
+          </Button>
+          <Button variant="hero" onClick={handleSave} disabled={isSaving}>
+            {isSaving ? (
+              <div className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin mr-2" />
+            ) : (
+              <Save className="w-4 h-4 mr-2" />
+            )}
+            {existingRx ? 'Update' : 'Save'}
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+        {/* Left - Patient Info */}
+        <div className="lg:col-span-2 space-y-4">
+          {/* Patient Card */}
+          <Card className="bg-card shadow-neu-md border-0 overflow-hidden">
+            <div className="gradient-primary p-4">
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 rounded-2xl bg-primary-foreground/20 flex items-center justify-center">
+                  <Bone className="w-8 h-8 text-primary-foreground" />
+                </div>
+                <div className="text-primary-foreground">
+                  <h2 className="text-xl font-bold">{patient.name}</h2>
+                  <p className="text-primary-foreground/80">
+                    {patient.age} years • {patient.gender}
+                  </p>
+                </div>
+              </div>
+            </div>
+           <CardContent className="p-4 space-y-3">
+  <div className="flex items-center gap-2 text-sm">
+    <Phone className="w-4 h-4 text-muted-foreground" />
+    <span>{patient.phone}</span>
+  </div>
+  {patient.address && (
+    <div className="flex items-center gap-2 text-sm">
+      <MapPin className="w-4 h-4 text-muted-foreground" />
+      <span>{patient.address}</span>
+    </div>
+  )}
+  <div className="pt-2 border-t border-border">
+    <p className="text-sm text-muted-foreground">Chief Complaint</p>
+    <p className="font-medium">{patient.chiefComplaint}</p>
+  </div>
+  
+  {/* Medical History */}
+  {patient.medicalHistory && (() => {
+    const historyArray = Array.isArray(patient.medicalHistory) 
+      ? patient.medicalHistory 
+      : typeof patient.medicalHistory === 'string'
+      ? patient.medicalHistory.split(',').map(h => h.trim()).filter(h => h)
+      : [];
+    
+    return historyArray.length > 0 && (
+      <div className="pt-2 border-t border-border">
+        <p className="text-sm text-muted-foreground mb-2">Medical History</p>
+        <div className="flex flex-wrap gap-1">
+          {historyArray.map((h, index) => (
+            <Badge key={index} variant="secondary" className="text-xs">
+              {h}
+            </Badge>
+          ))}
+        </div>
+      </div>
+    );
+  })()}
+  
+  {/* Allergies */}
+  {patient.allergies && (() => {
+    const allergiesArray = Array.isArray(patient.allergies) 
+      ? patient.allergies 
+      : typeof patient.allergies === 'string'
+      ? patient.allergies.split(',').map(a => a.trim()).filter(a => a)
+      : [];
+    
+    return allergiesArray.length > 0 && (
+      <div className="pt-2 border-t border-border">
+        <p className="text-sm text-muted-foreground mb-2">Allergies</p>
+        <div className="flex flex-wrap gap-1">
+          {allergiesArray.map((a, index) => (
+            <Badge key={index} variant="destructive" className="text-xs">
+              {a}
+            </Badge>
+          ))}
+        </div>
+      </div>
+    );
+  })()}
+  
+  {patient.bmi && (
+    <div className="pt-2 border-t border-border flex items-center justify-between">
+      <span className="text-sm text-muted-foreground">BMI</span>
+      <Badge variant="outline">{patient.bmi}</Badge>
+    </div>
+  )}
+</CardContent>
+          </Card>
+
+          {/* Vitals */}
+          <Card className="bg-card shadow-neu-md border-0">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base flex items-center gap-2">
+                <Heart className="w-4 h-4 text-destructive" />
+                Vitals
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid grid-cols-3 gap-3">
+              <div>
+                <Label className="text-xs">BP</Label>
+                <Input
+                  placeholder="120/80"
+                  value={vitals.bp}
+                  onChange={(e) => setVitals({ ...vitals, bp: e.target.value })}
+                  className="h-9 bg-secondary border-0 shadow-neu-inset rounded-lg text-sm"
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Pulse</Label>
+                <Input
+                  placeholder="72"
+                  value={vitals.pulse}
+                  onChange={(e) => setVitals({ ...vitals, pulse: e.target.value })}
+                  className="h-9 bg-secondary border-0 shadow-neu-inset rounded-lg text-sm"
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Temp °F</Label>
+                <Input
+                  placeholder="98.6"
+                  value={vitals.temp}
+                  onChange={(e) => setVitals({ ...vitals, temp: e.target.value })}
+                  className="h-9 bg-secondary border-0 shadow-neu-inset rounded-lg text-sm"
+                />
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Right - Prescription Builder */}
+        <div className="lg:col-span-3 space-y-4">
+          <Accordion type="multiple" defaultValue={['examination', 'diagnosis', 'medicines']} className="space-y-4">
+            {/* Examination */}
+            <AccordionItem value="examination" className="bg-card shadow-neu-md border-0 rounded-xl overflow-hidden">
+              <AccordionTrigger className="px-4 py-3 hover:no-underline">
+                <div className="flex items-center gap-2">
+                  <ClipboardList className="w-4 h-4 text-primary" />
+                  <span className="font-semibold">Clinical Examination</span>
+                </div>
+              </AccordionTrigger>
+              <AccordionContent className="px-4 pb-4">
+                <Textarea
+                  placeholder="ROM assessment, tenderness, swelling, deformity, special tests (Lachman, McMurray, etc.)..."
+                  value={symptoms}
+                  onChange={(e) => setSymptoms(e.target.value)}
+                  className="min-h-24 bg-secondary border-0 shadow-neu-inset rounded-xl"
+                />
+              </AccordionContent>
+            </AccordionItem>
+
+            {/* Diagnosis */}
+            <AccordionItem value="diagnosis" className="bg-card shadow-neu-md border-0 rounded-xl overflow-hidden">
+              <AccordionTrigger className="px-4 py-3 hover:no-underline">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-success" />
+                  <span className="font-semibold">Diagnosis</span>
+                  {diagnosis.length > 0 && (
+                    <Badge className="ml-2">{diagnosis.length}</Badge>
+                  )}
+                </div>
+              </AccordionTrigger>
+              <AccordionContent className="px-4 pb-4">
+                <div className="flex flex-wrap gap-2 max-h-60 overflow-y-auto">
+                  {/* ✅ API DATA RENDER */}
+                  {orthopedicDiagnosis.map((item) => (
+                    <Badge
+                      key={item}
+                      variant={diagnosis.includes(item) ? 'default' : 'outline'}
+                      className={`cursor-pointer py-1.5 px-3 transition-all ${
+                        diagnosis.includes(item) ? 'gradient-success text-primary-foreground' : 'hover:bg-secondary'
+                      }`}
+                      onClick={() => toggleDiagnosis(item)}
+                    >
+                      {item}
+                    </Badge>
+                  ))}
+                </div>
+              </AccordionContent>
+            </AccordionItem>
+
+            {/* Investigations */}
+            <AccordionItem value="investigations" className="bg-card shadow-neu-md border-0 rounded-xl overflow-hidden">
+              <AccordionTrigger className="px-4 py-3 hover:no-underline">
+                <div className="flex items-center gap-2">
+                  <TestTube className="w-4 h-4 text-warning" />
+                  <span className="font-semibold">Investigations</span>
+                  {selectedInvestigations.length > 0 && (
+                    <Badge className="ml-2">{selectedInvestigations.length}</Badge>
+                  )}
+                </div>
+              </AccordionTrigger>
+              <AccordionContent className="px-4 pb-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-60 overflow-y-auto">
+                  {/* ✅ API DATA RENDER */}
+                  {orthopedicInvestigations.map((item) => (
+                    <label
+                      key={item}
+                      className="flex items-center gap-2 p-2 rounded-lg bg-secondary cursor-pointer hover:bg-secondary/80"
+                    >
+                      <Checkbox
+                        checked={selectedInvestigations.includes(item)}
+                        onCheckedChange={() => toggleInvestigation(item)}
+                      />
+                      <span className="text-sm">{item}</span>
+                    </label>
+                  ))}
+                </div>
+              </AccordionContent>
+            </AccordionItem>
+
+            {/* Medicines */}
+            <AccordionItem value="medicines" className="bg-card shadow-neu-md border-0 rounded-xl overflow-hidden">
+              <AccordionTrigger className="px-4 py-3 hover:no-underline">
+                <div className="flex items-center gap-2">
+                  <Pill className="w-4 h-4 text-primary" />
+                  <span className="font-semibold">Medications</span>
+                  {medicines.length > 0 && (
+                    <Badge className="ml-2">{medicines.length}</Badge>
+                  )}
+                </div>
+              </AccordionTrigger>
+              <AccordionContent className="px-4 pb-4 space-y-4">
+                {/* Medicine List */}
+                {medicines.length > 0 && (
+                  <div className="space-y-2">
+                    {medicines.map((med, index) => (
+                      <motion.div
+                        key={med.id}
+                        initial={{ opacity: 0, x: -20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        className="flex items-center gap-3 p-3 rounded-xl bg-secondary"
+                      >
+                        <span className="w-6 h-6 rounded-full gradient-primary text-primary-foreground flex items-center justify-center text-xs font-bold">
+                          {index + 1}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-sm">{med.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {med.dosage || ''} {med.dosage ? '•' : ''} {med.frequency} • {med.duration}
+                          </p>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                          onClick={() => removeMedicine(med.id)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </motion.div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Add Medicine Form */}
+                <div className="space-y-3 p-3 rounded-xl border border-dashed border-border">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="col-span-2">
+                      <Select
+                        value={newMedicine.name}
+                        onValueChange={(value) => setNewMedicine({ ...newMedicine, name: value })}
+                      >
+                        <SelectTrigger className="h-9 bg-secondary border-0 shadow-neu-inset">
+                          <SelectValue placeholder="Select medicine" />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-60">
+                          {/* ✅ API DATA RENDER */}
+                          {orthopedicMedicines.map((med) => (
+                            <SelectItem key={med} value={med}>
+                              {med}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Input
+                      placeholder="Dosage (e.g., 1 tab)"
+                      value={newMedicine.dosage}
+                      onChange={(e) => setNewMedicine({ ...newMedicine, dosage: e.target.value })}
+                      className="h-9 bg-secondary border-0 shadow-neu-inset text-sm"
+                    />
+                    <Select
+                      value={newMedicine.frequency}
+                      onValueChange={(value) => setNewMedicine({ ...newMedicine, frequency: value })}
+                    >
+                      <SelectTrigger className="h-9 bg-secondary border-0 shadow-neu-inset">
+                        <SelectValue placeholder="Frequency" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {frequencyOptions.map((freq) => (
+                          <SelectItem key={freq} value={freq}>
+                            {freq}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Select
+                      value={newMedicine.duration}
+                      onValueChange={(value) => setNewMedicine({ ...newMedicine, duration: value })}
+                    >
+                      <SelectTrigger className="h-9 bg-secondary border-0 shadow-neu-inset">
+                        <SelectValue placeholder="Duration" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {durationOptions.map((dur) => (
+                          <SelectItem key={dur} value={dur}>
+                            {dur}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Input
+                      placeholder="Instructions"
+                      value={newMedicine.instructions}
+                      onChange={(e) => setNewMedicine({ ...newMedicine, instructions: e.target.value })}
+                      className="h-9 bg-secondary border-0 shadow-neu-inset text-sm"
+                    />
+                  </div>
+                  <Button
+                    onClick={addMedicine}
+                    disabled={!newMedicine.name || !newMedicine.frequency || !newMedicine.duration}
+                    className="w-full"
+                    variant="hero"
+                    size="sm"
+                  >
+                    <Plus className="w-4 h-4 mr-2" />
+                    Add Medicine
+                  </Button>
+                </div>
+              </AccordionContent>
+            </AccordionItem>
+
+            {/* Follow-up & Instructions */}
+            <AccordionItem value="followup" className="bg-card shadow-neu-md border-0 rounded-xl overflow-hidden">
+              <AccordionTrigger className="px-4 py-3 hover:no-underline">
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-accent" />
+                  <span className="font-semibold">Follow-up & Fees</span>
+                </div>
+              </AccordionTrigger>
+              <AccordionContent className="px-4 pb-4 space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <Label className="text-sm">Follow-up Date</Label>
+                    <Input
+                      type="date"
+                      value={followUpDate}
+                      onChange={(e) => setFollowUpDate(e.target.value)}
+                      className="h-9 bg-secondary border-0 shadow-neu-inset"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-sm">Consultation Fee (₹)</Label>
+                    <div className="relative">
+                      <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                      <Input
+                        type="number"
+                        placeholder="500"
+                        value={fees}
+                        onChange={(e) => setFees(e.target.value)}
+                        className="pl-9 h-9 bg-secondary border-0 shadow-neu-inset"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <Label className="text-sm">Special Instructions</Label>
+                  <Textarea
+                    placeholder="Rest, Ice, Compression, Elevation (RICE), Physiotherapy exercises, Activity modifications..."
+                    value={instructions}
+                    onChange={(e) => setInstructions(e.target.value)}
+                    className="min-h-20 bg-secondary border-0 shadow-neu-inset rounded-xl"
+                  />
+                </div>
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
+        </div>
+      </div>
+    </div>
+  );
+}

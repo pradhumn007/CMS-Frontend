@@ -1,0 +1,133 @@
+import { create } from 'zustand';
+
+interface Doctor {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  clinicName: string;
+  specialization: string;
+  consultationFee?: number;
+  role?: string;
+}
+
+interface Patient {
+  id?: string;
+  name: string;
+  age: number;
+  gender: string;
+  phone: string;
+  address: string;
+  chiefComplaint?: string;
+  medicalHistory?: string[];
+  allergies?: string[];
+  height?: number;
+  weight?: number;
+  bmi?: number;
+  status?: string;
+  uhid?: string; // Add UHID field
+}
+
+interface AppStore {
+  doctor: Doctor | null;
+  token: string | null;
+  patients: Patient[];
+  prescriptions: any[];
+  queue: Patient[];
+  isDarkMode: boolean;
+  sidebarOpen: boolean;
+  
+  // ✅ Add these missing methods
+  setDoctor: (doctor: Doctor | null) => void;
+  setToken: (token: string | null) => void;
+  setPatients: (patients: Patient[]) => void;
+  setQueue: (queue: Patient[]) => void;
+  addPatient: (patient: Patient) => void;
+  addToQueue: (patient: Patient) => void;
+  toggleDarkMode: () => void;
+  setSidebarOpen: (open: boolean) => void;
+  logout: () => void;
+}
+
+// ✅ Default values
+const defaultPatients: Patient[] = [];
+const defaultPrescriptions: any[] = [];
+const defaultQueue: Patient[] = [];
+
+const getStoredToken = (): string | null => {
+  try {
+    return localStorage.getItem('token');
+  } catch {
+    return null;
+  }
+};
+
+const getStoredDoctor = (): Doctor | null => {
+  try {
+    const doctorStr = localStorage.getItem('doctor');
+    return doctorStr ? JSON.parse(doctorStr) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const useAppStore = create<AppStore>((set) => ({
+  doctor: getStoredDoctor(),
+  token: getStoredToken(),
+  patients: defaultPatients,
+  prescriptions: defaultPrescriptions,
+  queue: defaultQueue,
+  isDarkMode: false,
+  sidebarOpen: true,
+  
+  setDoctor: (doctor) => {
+    set({ doctor });
+    if (doctor) {
+      localStorage.setItem('doctor', JSON.stringify(doctor));
+    } else {
+      localStorage.removeItem('doctor');
+    }
+  },
+  
+  setToken: (token) => {
+    set({ token });
+    if (token) {
+      localStorage.setItem('token', token);
+    } else {
+      localStorage.removeItem('token');
+    }
+  },
+  
+  setPatients: (patients) => set({ patients }),
+  
+  setQueue: (queue) => set({ queue }),
+  
+  // ✅ Add these missing methods
+  addPatient: (patient) => 
+    set((state) => ({ 
+      patients: [...state.patients, { ...patient, id: patient.id || Date.now().toString() }] 
+    })),
+  
+  addToQueue: (patient) => 
+    set((state) => ({ 
+      queue: [...state.queue, { ...patient, id: patient.id || Date.now().toString() }] 
+    })),
+  
+  toggleDarkMode: () => set((state) => ({ isDarkMode: !state.isDarkMode })),
+  
+  setSidebarOpen: (open) => set({ sidebarOpen: open }),
+  
+  logout: () => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('doctor');
+    set({ 
+      doctor: null, 
+      token: null,
+      patients: defaultPatients,
+      prescriptions: defaultPrescriptions,
+      queue: defaultQueue,
+      isDarkMode: false,
+      sidebarOpen: true
+    });
+  },
+}));
